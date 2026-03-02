@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบเช็คชื่อนักเรียนอัจฉริยะ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <style>
+    body { font-family: 'Kanit', sans-serif; }
+    .loader { border-top-color:#3b82f6; animation:spin 1s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg);} }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+  <div class="container mx-auto p-6">
+    <h1 class="text-2xl font-bold mb-4">ระบบเช็คชื่อนักเรียนอัจฉริยะ</h1>
+    <div id="start-scan-section" class="text-center">
+      <button onclick="startScanning()" class="bg-blue-600 text-white px-6 py-3 rounded-lg">เริ่มเช็คชื่อ</button>
+    </div>
+
+    <div id="scanning-section" class="hidden mt-6">
+      <div id="video-loader" class="flex flex-col items-center justify-center h-64">
+        <div class="loader w-12 h-12 rounded-full border-4 border-gray-200"></div>
+        <p id="video-loading-text" class="mt-4 text-gray-600">กำลังเปิดกล้อง...</p>
+      </div>
+      <div id="video-wrapper" class="hidden relative max-w-2xl mx-auto">
+        <video id="video" class="w-full rounded-lg" autoplay muted playsinline></video>
+        <canvas id="overlay" class="absolute top-0 left-0"></canvas>
+      </div>
+      <div class="text-center mt-4">
+        <button onclick="stopScanning()" class="bg-red-600 text-white px-6 py-3 rounded-lg">หยุดการเช็คชื่อ</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let recognitionInterval = null;
+
+    async function startScanning() {
+      document.getElementById('start-scan-section').classList.add('hidden');
+      document.getElementById('scanning-section').classList.remove('hidden');
+      await loadModels();
+      startVideo();
+    }
+
+    async function loadModels() {
+      const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+      await Promise.all([
+        faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+      ]);
+    }
+
+    async function startVideo() {
+      const video = document.getElementById('video');
+      const videoLoadingText = document.getElementById('video-loading-text');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        video.srcObject = stream;
+        video.onloadedmetadata = () => {
+          video.play();
+          document.getElementById('video-loader').style.display = 'none';
+          document.getElementById('video-wrapper').classList.remove('hidden');
+        };
+        video.addEventListener('play', onVideoPlay);
+      } catch (err) {
+        console.error('ไม่สามารถเปิดกล้องได้:', err);
+        videoLoadingText.innerText = 'ไม่สามารถเปิดกล้องได้! กรุณาอนุญาตให้เว็บเข้าถึงกล้อง';
+      }
+    }
+
+    async function onVideoPlay() {
+      const video = document.getElementById('video');
+      const canvas = document.getElementById('overlay');
+      const displaySize = { width: video.videoWidth, height: video.videoHeight };
+      faceapi.matchDimensions(canvas, displaySize);
+
+      recognitionInterval = setInterval(async () => {
+        const detections = await faceapi.detectAllFaces(video)
+          .withFaceLandmarks()
+          .withFaceDescriptors();
+        const resizedDetections = faceapi.resizeResults(detections, displaySize);
+        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+        faceapi.draw.drawDetections(canvas, resizedDetections);
+        faceapi.draw.drawFaceLandmarks(canvas, resizedDetections);
+      }, 200);
+    }
+
+    function stopScanning() {
+      clearInterval(recognitionInterval);
+      recognitionInterval = null;
+      const video = document.getElementById('video');
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(track => track.stop());
+        video.srcObject = null;
+      }
+      document.getElementById('scanning-section').classList.add('hidden');
+      document.getElementById('start-scan-section').classList.remove('hidden');
+      document.getElementById('video-loader').style.display = 'flex';
+      document.getElementById('video-wrapper').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
